@@ -1,0 +1,52 @@
+#!/bin/bash
+set -xe
+
+# Install Node.js 16
+curl -sL https://rpm.nodesource.com/setup_16.x | bash -
+yum install -y nodejs
+
+# App code
+mkdir -p /opt/app
+cat > /opt/app/server.js <<'EOF'
+const express = require('express');
+const app = express();
+const port = process.env.PORT || 8080;
+
+app.get('/', (req, res) => res.send('Hello from private EC2 behind CLB'));
+app.get('/health', (req, res) => res.send('ok'));
+
+app.listen(port, () => console.log("API listening on " + port));
+EOF
+
+# package.json
+cat > /opt/app/package.json <<'EOF'
+{
+  "name": "apt-oneclick-api",
+  "version": "1.0.0",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "express": "^4.18.2" }
+}
+EOF
+
+cd /opt/app && npm install
+
+# Systemd service
+cat > /etc/systemd/system/nodeapi.service <<'EOF'
+[Unit]
+Description=Node API on 8080
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/app
+ExecStart=/usr/bin/node /opt/app/server.js 8080
+Restart=always
+User=root
+Environment=PORT=8080
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable nodeapi
+systemctl start nodeapi
